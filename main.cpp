@@ -50,28 +50,9 @@ int main(int argc, char** argv) {
         std::cout << "Created folder " << i << ".\n";
     else return -1;
 
-
-    /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-    // 1. YuNet configuration: for detect face
-    const int inputW = 640;
-    const int inputH = 480;
-    std::string yunetPath = std::string(PROJECT_ROOT) + "/models/face_detection_yunet_2023mar_int8.onnx";
-    Ptr<cv::FaceDetectorYN> detector = cv::FaceDetectorYN::create(
-        yunetPath, "",
-        Size(inputW, inputH), 0.78f, 0.3f, 50
-        // 0.78f: confidence threshold: only take prediction that has confidence score > confidence threshold
-        // 0.3f: IoU threshold for Non-Maximum Suppression
-        // 50: only take maximum 50 predictions
-    );
-    detector->setInputSize(Size(inputW, inputH));
-    if (!detector) {
-        std::cerr << "Can't create FaceDetectorYN. Check ONNX model directory." << std::endl;
-        return -1;
-    }
-
     
     /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-    // 2. MobileNet configuration: for classify emotion
+    // 1. MobileNet configuration: for classify emotion
     std::string mobilenetPath = std::string(PROJECT_ROOT) + "/models/MobileNet.onnx";
     Net emotionNet = readNetFromONNX(mobilenetPath);
     if (emotionNet.empty()) {
@@ -85,12 +66,18 @@ int main(int argc, char** argv) {
 
 
     /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-    // 3. Open camera, configurate parameters for tracking
+    // 2. Open camera, configurate parameters for tracking
     VideoCapture cap; // 0: webcam. Can pass a directory to a video, like "video.mp4"
+    int inputW = 640;
+    int inputH = 480;
     if (input.size() == 1 && isdigit(input[0]))
         cap.open(stoi(input));
     else 
         cap.open(input);
+        inputW = cap.get(cv::CAP_PROP_FRAME_WIDTH);
+        inputH = cap.get(cv::CAP_PROP_FRAME_HEIGHT);
+        inputH = 640 * inputH / inputW;
+        inputW = 640;
     if (!cap.isOpened()) {
         std::cerr << "Can't open webcam or file video!" << std::endl;
         return -1;
@@ -105,6 +92,24 @@ int main(int argc, char** argv) {
     std::vector<std::vector<float>> average;
     std::cout << "Start YuNet Detection and Tracking. Press ESC to exit." << std::endl;
     Mat face;
+    int x2, y2; // Temporary variable for pre-processing face region
+
+
+    /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+    // 3. YuNet configuration: for detect face
+    std::string yunetPath = std::string(PROJECT_ROOT) + "/models/face_detection_yunet_2023mar_int8.onnx";
+    Ptr<cv::FaceDetectorYN> detector = cv::FaceDetectorYN::create(
+        yunetPath, "",
+        Size(inputW, inputH), 0.78f, 0.3f, 50
+        // 0.78f: confidence threshold: only take prediction that has confidence score > confidence threshold
+        // 0.3f: IoU threshold for Non-Maximum Suppression
+        // 50: only take maximum 50 predictions
+    );
+    detector->setInputSize(Size(inputW, inputH));
+    if (!detector) {
+        std::cerr << "Can't create FaceDetectorYN. Check ONNX model directory." << std::endl;
+        return -1;
+    }
 
 
     // - - - - - Compare with result on previous frame to avoid noise - - - - - //
@@ -250,6 +255,32 @@ int main(int argc, char** argv) {
             current_roi.width = (std::min)(current_roi.width, frame.cols - current_roi.x);
             current_roi.height = (std::min)(current_roi.height, frame.rows - current_roi.y);
             if (current_roi.width <= 0 || current_roi.height <= 0) continue;
+
+            // Ensure current_roi is square
+            if (current_roi.width < current_roi.height) {
+                x2 = current_roi.x + current_roi.width;
+                if (current_roi.x < frame.cols - x2) {
+                    current_roi.x = (std::max)(current_roi.x - (current_roi.height - current_roi.width)/2, 0);
+                    current_roi.width = (std::min)(current_roi.height, frame.cols - current_roi.x);
+                }
+                else {
+                    x2 = (std::min)(x2 + (current_roi.height - current_roi.width)/2, frame.cols);
+                    current_roi.x = (std::max)(x2 - current_roi.height, 0);
+                    current_roi.width = x2 - current_roi.x;
+                }
+            }
+            else {
+                y2 = current_roi.y + current_roi.height;
+                if (current_roi.y < frame.rows - y2) {
+                    current_roi.y = (std::max)(current_roi.y - (current_roi.width - current_roi.height)/2, 0);
+                    current_roi.height = (std::min)(current_roi.width, frame.rows - current_roi.y);
+                }
+                else {
+                    y2 = (std::min)(y2 + (current_roi.width - current_roi.height)/2, frame.rows);
+                    current_roi.y = (std::max)(y2 - current_roi.width, 0);
+                    current_roi.height = y2 - current_roi.y;
+                }
+            }
 
             // Pre-process: convert BGR to RGB with R=G=B, resize and normalize
             face = frame(current_roi);
