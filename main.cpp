@@ -14,7 +14,7 @@ using namespace cv::dnn;
 namespace fs = std::filesystem;
 
 #define DETECT_INTERVAL 10 // Re-run detect after each 10 frames
-#define IOU_THRESHOLD 0.4  // Ngưỡng IoU để gán detection cho tracker
+#define IOU_THRESHOLD 0.4  // IoU threshold for assigning detections to trackers
 #define EMO_W 64           // Input width of MobileNet
 #define EMO_H 64           // Input height of MobileNet
 const std::string LOG_ROOT = "face_logs"; // Result folder
@@ -255,7 +255,7 @@ int main(int argc, char** argv) {
             face = frame(current_roi);
             cvtColor(face, face, COLOR_BGR2GRAY); // cmt when using pca_svm_fer.onnx
             cvtColor(face, face, COLOR_GRAY2RGB);
-            face = dnn::blobFromImage(face, 1.0 / 255.0, Size(EMO_W, EMO_H));
+            face = dnn::blobFromImage(face, 1.0 / 127.5, Size(EMO_W, EMO_H), cv::Scalar(127.5, 127.5, 127.5));
 
             // Forward and extract output infomation
             emotionNet.setInput(face);
